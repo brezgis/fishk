@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>fishk</title>
+<meta name="description" content="Fish dressed as modern paintings walk over a hill in time with Mussorgsky's Promenade.">
+<meta property="og:title" content="fishk">
+<meta property="og:description" content="These fishk were meant for walking, and that's just what they'll do.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#2660e4">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.png" type="image/png" sizes="64x64">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="modulepreload" href="vendor/three.core.js">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2660e4; }
+  canvas {
+    position: fixed;
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  #fish { image-rendering: auto; pointer-events: none; }
+  #bubble span { opacity: .13; transition: opacity .16s; } #bubble span.said { opacity: 1; }
+  @font-face { font-family: VT323; src: url(fonts/VT323.woff2) format('woff2'); font-display: block; }
+  body { touch-action: none; user-select: none; -webkit-user-select: none; }
+  body.over { cursor: grab; } body.holding { cursor: grabbing; }
+  #bubble {
+    position: fixed; left: 0; top: 0; z-index: 3; box-sizing: border-box; width: max-content; max-width: min(25rem, calc(100vw - 20px)); padding: 10px 16px 12px; pointer-events: none;
+    font: 27px/1.02 VT323, monospace; color: #17131c; background: #fffdf4; margin: 0;
+    box-shadow: 0 -4px 0 #fffdf4, 0 4px 0 #fffdf4, -4px 0 0 4px #17131c, 4px 0 0 4px #17131c, 0 -4px 0 4px #17131c, 0 4px 0 4px #17131c;
+  }
+  #bubble::after { content: ''; position: absolute; left: var(--tip, 40px); bottom: -12px; width: 8px; height: 8px; background: #fffdf4; box-shadow: 8px 0 #fffdf4, 0 8px #fffdf4, -4px 0 #17131c, 12px 0 #17131c, -4px 8px #17131c, 4px 8px #17131c, 0 12px #17131c, -4px 12px #17131c; }
+  #bubble.below::after { bottom: auto; top: -12px; transform: scaleY(-1); }
+  #bubble[hidden] { display: none; }
+  #spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #bubble small { display: block; font-size: 19px; color: #6d6757; margin-top: 7px; }
+  #fish { z-index: 1; } body.poke { cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="A green hill under a blue sky with drifting white clouds, drawn in large pixels."></canvas>
+<canvas id="fish" aria-hidden="true"></canvas>
+<p id="bubble" aria-hidden="true" hidden></p><div id="spoken" role="status"></div>
+
+<script src="src/hill-data.js"></script>
+<script type="module" src="src/hill.js"></script>
+<script type="module" src="src/fish.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+attic/
+hill-source/
+node_modules/
+__pycache__/
+.DS_Store

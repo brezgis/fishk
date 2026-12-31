@@ -1,0 +1,11 @@
+{
+  "name": "fishk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "These fishk were meant for walking, and that's just what they'll do.",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 9010",
+    "test": "node --test tests/*.test.js"
+  }
+}
