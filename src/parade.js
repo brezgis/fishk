@@ -19,15 +19,16 @@ export function makeParade(W, H, horizon) {
 
   const fish = new Map();
   const slot = (n, walked) => walked * STEP + ENTER - n * GAP;
-  let last = null, was = 0;
+  let last = null, was = 0, trod = 0;
   // b is the beat; score says how big the steps are and how far the line has come
-  function update(b, dt, { walked, size, wave = 0, crest = 0 }) {
+  function update(b, dt, { walked, size, wave = 0, crest = 0, steps = b }) {
     const moved = last === null ? 0 : Math.max(0, Math.min(2, walked - was)); was = walked;
+    const dc = last === null ? 0 : Math.max(0, Math.min(2, steps - trod)); trod = steps;     // footsteps since last time
     const db = last === null ? 0 : Math.max(0, Math.min(1, b - last)), tick = last === null || Math.floor(b) !== Math.floor(last); if (last !== null && b - last > 3) for (const f of [...fish.values()]) if (f.mode !== 'held') fish.delete(f.n);   // the tab was asleep
     last = b;
     const n0 = Math.max(0, Math.ceil((walked * STEP + ENTER - W - 45) / GAP)), n1 = Math.floor(walked * STEP / GAP);
     for (let n = n0; n <= n1; n++) if (!fish.has(n) && !(slot(n, walked) > W + 40))
-      fish.set(n, { n, x: slot(n, walked), lane: 0, air: 0, vx: 0, vy: 0, mode: 'walk', pace: 1, stretch: 1, in: 1, star: 0, cycle: b / 2 + (n & 1) / 2, angle: 0, spin: 0, squash: 0, wild: 0, dir: 1, turn: 0 });
+      fish.set(n, { n, x: slot(n, walked), lane: 0, air: 0, vx: 0, vy: 0, mode: 'walk', pace: 1, sync: 1, stretch: 1, in: 1, star: 0, cycle: steps / 2 + (n & 1) / 2, angle: 0, spin: 0, squash: 0, wild: 0, dir: 1, turn: 0 });
     for (const f of [...fish.values()]) {
       const home = slot(f.n, walked);
       if (f.mode === 'held') {
@@ -46,15 +47,15 @@ export function makeParade(W, H, horizon) {
         const g = trailAt(f.x) + f.lane;
         if (f.y >= g) {
           f.y = g; f.squash = Math.min(1, f.vy / 200);
-          if (f.vy > 90) f.vy *= -0.28; else { f.mode = 'walk'; f.pace = 0; f.cycle = b / 2 + (f.n & 1) / 2; f.angle = 0; }
+          if (f.vy > 90) f.vy *= -0.28; else { f.mode = 'walk'; f.pace = 0; f.cycle = steps / 2 + (f.n & 1) / 2; f.angle = 0; }
         }
       } else {
         const d = f.x - home;
         if (tick) f.pace = Math.abs(d) < STEP ? 1 : d < 0 ? 2 : 0;       // changes of gait wait for the beat
         f.x += STEP * (f.pace === 2 ? Math.max(moved, db * 0.55) * 2 : moved * f.pace);
-        if (f.pace === 1) f.x = Math.abs(d) < 0.02 ? home : home + (d) * Math.exp(-db * 1.2);
-        f.cycle += db / 2 * (f.pace === 2 ? 2 : 1);
-        if (f.pace < 2) { const c = b / 2 + (f.n & 1) / 2, e = c - f.cycle; f.cycle += (e - Math.round(e)) * Math.min(1, db * 3); }   // stay on the beat
+        if (f.pace === 1) { const off = f.x - home; f.x = Math.abs(off) < 0.02 ? home : home + off * Math.exp(-db * 1.2); }
+        f.cycle += f.pace === 2 ? db : dc / 2;
+        if (f.pace < 2) { const c = steps / 2 + (f.n & 1) / 2, e = c - f.cycle; f.cycle += (e - Math.round(e)) * Math.min(1, db * 3); }   // stay on the beat
         f.lane = Math.max(0, f.lane - db * (f.pace === 0 ? 1 : 2.4)); f.angle *= Math.exp(-dt * 8);
       }
       if (f.mode !== 'held') f.wild = ease(f.wild, f.mode === 'fall' ? 0.9 : 0, 1 - Math.exp(-dt * 7));
@@ -63,6 +64,7 @@ export function makeParade(W, H, horizon) {
       f.squash *= Math.exp(-dt * 7);
       // in line, the reach of a step is exactly the ground it covers, so no foot ever slides
       f.in = ease(f.in, f.pace === 0 || f.mode !== 'walk' ? 0 : 1, 1 - Math.exp(-dt * 9)); if (f.in > 0.985) f.in = 1;
+      f.sync = ease(f.sync, f.pace === 1 && f.mode === 'walk' ? 1 : 0, 1 - Math.exp(-dt * 9)); if (f.sync > 0.985) f.sync = 1;
       f.stretch = f.in * (f.pace === 2 ? Math.max(size, 0.55) : size);
       // the crest of high knees goes once down the line, front to back, in every phrase
       f.star = f.in * wave * Math.exp(-(((f.x - (W + 50 - crest * (W + 100))) / 40) ** 2));

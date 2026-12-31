@@ -61,7 +61,7 @@ scene.add(sun, new THREE.AmbientLight(0xffffff, 0.25));
 function bodyGeometry() {
   const pos = [], uv = [], idx = [], half = Math.max(...RING.map(r => Math.max(r.up, r.down))) * 1.1;
   for (let i = 0; i <= NS; i++) {
-    const { s, ry, yc, rz, h } = RING[i];
+    const { s: s0, ry: r0, yc, rz, h } = RING[i], s = Math.max(0, s0), ry = s0 < 0 ? 0 : r0;      // it ends inside the tail fin, out of sight
     for (let j = 0; j < NR; j++) {
       const a = 2 * Math.PI * j / NR;
       pos.push(s - 0.5, yc + ry * Math.cos(a), rz * Math.sin(a));
@@ -262,7 +262,7 @@ function poseFish(f, st, t) {
   const late = Math.max(0, 1 - st.x / W) * 0.9, bow = still * smooth(0.9 + late, 1.9 + late, S.score.bow) * (1 - smooth(3.4 + late, 4.6 + late, S.score.bow));
   // which way it is facing: 0 is along the path, and 1 is back the way it came. It turns through facing you.
   const turn = st.turn, toes = TOES + turn * (Math.PI - 2 * TOES); AHEAD.set(Math.cos(toes), 0, Math.sin(toes)).applyEuler(tip); SIDE.crossVectors(AHEAD, UPV);
-  const lift = (shoe.lift * (st.pace === 2 ? 1.5 : 0.6 + loud * 1.25) + (st.pace === 0 ? 1 - Math.min(1, st.stretch) : 0) * 0.045) * (1 - still ** 4);     // the last steps are still steps, only shorter
+  const lift = (shoe.lift * (st.pace === 2 ? 1.5 : 0.6 + loud * 1.25) + (st.pace === 0 ? 1 - Math.min(1, st.stretch) : 0) * 0.045) ;
   const ground = aloft ? () => -st.y / LEN : wx => -(S.trailAt(wx * LEN) + st.lane) / LEN, slope = aloft ? 0 : st.slope;
   // the body rocks over whichever foot is down, and the hips turn with the stepping leg
   const over = Math.cos(phi - Math.PI * DUTY);              // 1 over the near foot, -1 over the far one
@@ -272,9 +272,11 @@ function poseFish(f, st, t) {
   mid.set(0, 0, 0);
   f.legs.forEach((leg, i) => { hipAt[i].set(HIP_X, -botAt(0.5 + HIP_X) + HIP_UP, leg.side * HIP_Z).applyEuler(pose.rotation).applyEuler(body3.rotation); mid.addScaledVector(hipAt[i], 0.5); });
   const hipX = X + HIP_X * Math.cos(FACING);
+  // the weight comes down with the note, and lifts off it again
+  const n = Math.floor(S.score.steps), u = S.score.steps - n, stomp = 9.5 * u * (1 - u) ** 3 * S.score.weight(n) * 0.026 * st.sync * (1 - w) * (1 - still);
   // highest when a foot is right underneath, lowest with both feet spread
   const high = L0 * 0.957, low = Math.min(high - 2 * f.bounce, Math.sqrt(Math.max(0.01, L0 * L0 - reach * reach)) + 0.008);
-  const hipY = ground(hipX) + shoe.h - (shoe.spring || 0) * 0.12 - L0 * st.squash * 0.3 - bow * 0.02 - sneak * 0.03
+  const hipY = ground(hipX) + shoe.h - (shoe.spring || 0) * 0.12 - L0 * st.squash * 0.3 - bow * 0.02 - sneak * 0.03 - stomp
     + high - (high - low) * (0.5 - 0.5 * Math.cos(2 * (phi - Math.PI * DUTY))) * (1 - w) * (1 - still);
   const by = aloft ? hipY + 0.139 : hipY - mid.y, sway = Math.sin(st.angle) * 0.12;      // a held fish hangs from its back
   body3.position.set(st.x + sway * LEN, by * LEN, 0);
@@ -282,8 +284,21 @@ function poseFish(f, st, t) {
   f.root.position.z = st.lane * 1.2 + (aloft ? 150 : Math.min(1, Math.abs(st.pace - 1)) * 14);      // whoever is held or overtaking goes in front
   f.legs.forEach((leg, i) => {
     const hip = hipAt[i]; hip.x += X + sway; hip.y += by;
-    let p = cycle + 0.04 + (leg.side > 0 ? 0 : 0.5); p -= Math.floor(p);         // a hair early, so the sole is down on the beat
-    const [fx, up, roll0] = footAt(p, reach, { ...shoe, lift }), gx = hipX + fx, roll = roll0 * (0.35 + 0.65 * Math.min(1.15, st.stretch)) * (1 - still);
+    let p = cycle + 0.015 + (leg.side > 0 ? 0 : 0.5); p -= Math.floor(p);         // a hair early, so the sole is down on the beat
+    // in line, each footstep has its own place on the grass and its own note. The place is
+    // where the body will be halfway through standing on it, and a heavy note is a high knee.
+    const mine = S.score.steps - 2 * p, heavy = shoe.roll ? 0.5 : S.score.weight(Math.round(mine + 0.03) + 2), foot = footAt(p, reach, { ...shoe, lift: lift * (1 + st.sync * (0.95 * heavy - 0.4)) * (shoe.roll ? 1 - still : 1) });
+    if (st.sync > 0 && !shoe.roll && !aloft) {
+      const here = S.score.ground(mine + DUTY), u = Math.max(0, (p - DUTY) / (1 - DUTY)), there = u > 0 ? S.score.ground(mine + DUTY + 2) : here;
+      // a grand step: the knee comes right up, the foot goes out in front, and it waits
+      // there, over the place where it will land, until the note
+      const grand = smooth(0.5, 1, heavy), v = Math.min(1, u / (1 - 0.3 * grand)), hang = smooth(0, 0.42, u) * (1 - smooth(0.66, 1, u));
+      foot[1] += grand * (hang * (0.045 + 0.075 * Math.max(loud, 0.35)) - foot[1] * 0.35);
+      foot[2] += (0.12 * hang - foot[2]) * grand * smooth(0.25, 0.5, u) * (1 - smooth(0.75, 1, u));      // toes up a little
+      foot[0] += ((here + (there - here) * v * v * (3 - 2 * v) - S.score.walked) * STEP / LEN - foot[0]) * st.sync;
+      foot[1] *= 1 - still * (1 - Math.min(1, (there - here) / 0.5));      // a foot with nowhere to go stays down
+    }
+    const [fx, up, roll0] = foot, gx = hipX + fx, roll = roll0 * (0.35 + 0.65 * Math.min(1.15, st.stretch)) * (1 - still);
     // springs give under the weight and stretch in the air
     const h = shoe.h - (shoe.spring ? shoe.spring * (p < DUTY ? 0.5 * Math.sin(Math.PI * p / DUTY) : -0.18 * Math.sin(Math.PI * (p - DUTY) / (1 - DUTY))) * (1 - w) : 0);
     leg.last.position.y = -h;
@@ -314,7 +329,7 @@ function poseFish(f, st, t) {
   });
   // the tail keeps time while walking, and goes like mad in the air
   f.paddle += w * Math.min(0.05, t - f.was) * 8; f.was = t;
-  f.sea.beat.value = -phi + f.wobble - f.paddle; f.sea.big.value = 0.55 + loud * 0.85 + w * 0.9; f.sea.flap.value = 0.08 + loud * 0.14 + bow * 0.4 + w * 0.6;
+  f.sea.beat.value = -Math.PI * (S.beats() + (st.n & 1)) + f.wobble - f.paddle; f.sea.big.value = 0.55 + loud * 0.85 + w * 0.9; f.sea.flap.value = 0.08 + loud * 0.14 + bow * 0.4 + w * 0.6;
 }
 
 // ---- painting, off the main thread when the browser allows it. A fish joins

@@ -27,7 +27,7 @@ Then open http://localhost:9010/ and click anywhere to start the music. Browsers
 
 ## How the walk works
 
-Everything on the hill moves in beats instead of seconds. `tools/find_beats.py` finds when each footstep falls in a recording, and `src/songs.js` keeps those times next to a short dance for each song, which says how long the steps are and how high the knees go in each phrase. One way of walking melts into the next over four beats, and the line bows after the last chord.
+Everything on the hill moves in beats instead of seconds. `tools/find_beats.py` finds the beats in a recording, and `src/songs.js` keeps them next to a dance for each song. The dances are choreographed by hand, with one letter for every beat, so `X-oooX-ooX-` is a grand step held for two beats, three ordinary steps, and so on. A tune that comes back brings its steps back with it. One way of walking melts into the next over four beats, and the line bows after the last chord.
 
 The feet are placed first. A foot lands on a spot on the grass and stays there while the body passes over it, and the knees are solved to reach it.
 

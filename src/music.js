@@ -11,20 +11,52 @@ const KEYS = ['size', 'knees', 'wave', 'hush', 'rest'];
 const blend = (p, q, u) => { const o = {}; for (const k of KEYS) o[k] = p[k] + (q[k] - p[k]) * u; return o; };
 const IDLE = { size: 0.8, knees: 0.2, wave: 0, hush: 0, rest: 0 };
 
+const along = (sum, f) => { const i = Math.max(0, Math.min(sum.length - 2, Math.floor(f))); return sum[i] + (sum[i + 1] - sum[i]) * Math.min(1, f - i); };
+
 for (const s of SONGS) {
   s.turn = s.final + REST; s.length = s.beats[s.final] + SPB;
   s.parts = s.dance.map(([from, size, knees, wave, hush]) => ({ from, size, knees, wave, hush, rest: 0 }));
   s.parts.push({ from: s.final, size: 0, knees: 0, wave: 0, hush: 0, rest: 1 });
+  s.steps = footsteps(s); s.pace = slopes(s.steps.map(q => q[0]));
+  // A held step is slower than two steps and longer than one, so the line eases back for it.
+  const rate = Array.from({ length: s.turn * GRID + 1 }, (_, i) => (stepAt(s, i / GRID + 0.03) - stepAt(s, i / GRID - 0.03)) / 0.06);
+  s.flow = rate.map((_, i) => { let sum = 0, all = 0; for (let k = -2 * GRID; k <= 2 * GRID; k++) { const w = Math.exp(-((k / GRID / 0.8) ** 2)); sum += w * (rate[i + k] ?? 1); all += w; } return Math.min(1.06, sum / all); });
   s.walked = [0];                                 // how far the line has come, summed finely so it never jolts
   for (let i = 0; i < s.turn * GRID; i++) s.walked.push(s.walked[i] + (part(s, i / GRID).size + part(s, (i + 1) / GRID).size) / 2 / GRID);
+}
+// the footsteps written out: [beat, how grand]
+function footsteps(s) {
+  const out = [], GRAND = { X: 1, o: 0.35, '.': 0.05, ':': 0.25 };
+  s.dance.forEach(([from, , , , , feet], i) => {
+    for (let b = from; b < (s.dance[i + 1]?.[0] ?? s.final); b++) { const c = feet[(b - from) % feet.length]; if (c !== '-') out.push([b, GRAND[c]]); if (c === ':') out.push([b + 0.5, GRAND[c]]); }
+  });
+  return [...out, [s.final, 0.35]];
+}
+// The step clock. The nth footstep of a song falls on beat steps[n][0], and between
+// footsteps the count runs on smoothly, faster where the notes come quicker. These are
+// its speeds at each footstep, chosen so that it can never run backwards.
+function slopes(at) {
+  const v = at.slice(1).map((b, i) => 1 / (b - at[i]));
+  return at.map((_, i) => i === 0 ? v[0] : i === at.length - 1 ? 1 : 2 / (1 / v[i - 1] + 1 / v[i]));
+}
+function stepAt(s, b) {                           // beat -> footsteps so far
+  const q = s.steps, n = q.length - 1; if (b <= 0) return b; if (b >= q[n][0]) return n + b - q[n][0];
+  let i = 0, j = n; while (j - i > 1) { const m = (i + j) >> 1; q[m][0] <= b ? i = m : j = m; }
+  const h = q[j][0] - q[i][0], u = (b - q[i][0]) / h, u2 = u * u, u3 = u2 * u;
+  return i + (u3 - 2 * u2 + u) * h * s.pace[i] + 3 * u2 - 2 * u3 + (u3 - u2) * h * s.pace[j];
+}
+function beatOf(s, c) {                           // and back
+  const q = s.steps, n = q.length - 1; if (c <= 0) return c; if (c >= n) return q[n][0] + c - n;
+  const i = Math.floor(c); let a = q[i][0], z = q[i + 1][0];
+  for (let k = 0; k < 18; k++) { const m = (a + z) / 2; stepAt(s, m) < c ? a = m : z = m; }
+  return (a + z) / 2;
 }
 // how to walk at a beat of a song
 function part(song, at) {
   let p = song.parts[0];
   for (const q of song.parts.slice(1)) { const u = melt((at - q.from + 2.5) / EASE); if (u <= 0) break; p = blend(p, q, u); }
-  return p;
+  return { ...p, size: p.size * along(song.flow, at * GRID) };
 }
-const along = (sum, f) => { const i = Math.max(0, Math.min(sum.length - 2, Math.floor(f))); return sum[i] + (sum[i + 1] - sum[i]) * Math.min(1, f - i); };
 // seconds from a song's first beat -> beats, and back. The speed changes smoothly too:
 // a cubic through the beats, by the tempo either side of each.
 function beatAt({ beats: B, final }, s) {
@@ -40,7 +72,7 @@ const timeOf = ({ beats: B, final }, k) => k <= final ? B[k] - B[0] : B[final] -
 function setOff(song, from, at, before) {
   const extra = [0], more = i => (1 - melt(i / GRID / EASE)) * (before.size - part(song, at + i / GRID).size);
   for (let i = 0; i < EASE * GRID; i++) extra.push(extra[i] + (more(i) + more(i + 1)) / 2 / GRID);
-  return { song, from, beat: from - at, before, extra, walk: before.walked - along(song.walked, at * GRID) };
+  return { song, from, beat: from - at, before, extra, walk: before.walked - along(song.walked, at * GRID), count: Math.round(before.steps) - stepAt(song, at), last: join };
 }
 
 let ctx = null, gain = null, voice = null, join = null, next = null, playingNow = [], wanted = true, volume = 0.8, skew = null, zero = null, starting = false;
@@ -69,19 +101,29 @@ function heard() {
 }
 export function beats() {
   if (!join || ctx.state !== 'running') return join ? join.held ?? join.beat : free();
-  if (next && heard() >= next.when) { join = next; next = null; for (const s of buffers.keys()) if (s !== join.song) buffers.delete(s); load(after(join.song)).catch(e => console.warn('no next song', e)); }
+  if (next && heard() >= next.when) { join = next; next = null; if (join.last) join.last.last = null; for (const s of buffers.keys()) if (s !== join.song) buffers.delete(s); load(after(join.song)).catch(e => console.warn('no next song', e)); }
   const s = heard() - join.at, b = join.beat + (s < 0 ? s / SPB : beatAt(join.song, s));
   // the next song is lined up a few seconds ahead. If it has not arrived yet, everyone waits.
   if (!next && s > timeOf(join.song, join.song.turn) - 3 && buffers.has(after(join.song))) go(after(join.song), 0, Math.max(join.beat + join.song.turn, Math.ceil(b + 0.5)));
   return join.held = b;
 }
+// Walking with no music to follow: one step to a beat.
+export const stroll = (b, size = IDLE.size) => ({ ...IDLE, size, walked: b * size, steps: b, ground: c => c * size, weight: () => 0.5, crest: 0, bow: -9 });
+const far = (j, b) => j.walk + along(j.song.walked, (b - j.beat) * GRID) + along(j.extra, (b - j.from) * GRID);
+// Which part of the walk a footstep belongs to: the song playing, the one before, or the
+// one that is lined up. Nothing at all means the stroll before the music.
+const whose = c => { let j = next && c >= next.count + stepAt(next.song, next.from - next.beat) ? next : join; while (j && c < j.count + stepAt(j.song, j.from - j.beat)) j = j.last; return j; };
+// how far the line will have come, or had come, at footstep c. A planted foot stays on this.
+const ground = c => { const j = whose(c); return j ? far(j, j.beat + beatOf(j.song, c - j.count)) : c * IDLE.size; };
+// how hard the note under footstep k is struck
+const weight = k => { const j = whose(k); return j ? j.song.steps[Math.round(k - j.count)]?.[1] ?? 0.3 : 0.5; };
 // what the line should be doing at beat b: how it is walking, how far it has come (in
 // ordinary steps), where the wave of high knees is (0 to 1), and how long ago it should
 // have started to bow
 export function score(b) {
-  if (!join || b < join.from) return { ...IDLE, walked: b * IDLE.size, crest: 0, bow: -9 };
+  if (!join || b < join.from) return stroll(b);
   const { song } = join, at = b - join.beat, since = b - join.from, now = since < EASE ? blend(join.before, part(song, at), melt(since / EASE)) : part(song, at);
-  return { ...now, walked: join.walk + along(song.walked, at * GRID) + along(join.extra, since * GRID), crest: (at % song.phrase) / song.phrase, bow: at - song.final };
+  return { ...now, walked: far(join, b), steps: join.count + stepAt(song, at), ground, weight, crest: (at % song.phrase) / song.phrase, bow: at - song.final };
 }
 export const begin = () => { if (zero === null) zero = performance.now(); };
 function play({ song, at }, from) {              // a song, coming in on one of its beats
@@ -92,6 +134,7 @@ function play({ song, at }, from) {              // a song, coming in on one of 
 // Go to a beat of a song. It comes in on step B of the walk, so the fish never lose
 // their footing, and whatever was playing dies away underneath.
 function go(song, i, B) {
+  while (stepAt(join.song, B - join.beat) % 1 > 1e-6) B++;          // not in the middle of a held step
   const when = join.at + (B - join.beat >= 0 ? timeOf(join.song, B - join.beat) : (B - join.beat) * SPB);
   for (const { src, out } of playingNow) { out.gain.setTargetAtTime(0, when, 0.15); try { src.stop(when + 0.9); } catch { /* it never started */ } }
   playingNow = []; next = { ...setOff(song, B, i, score(B - 1e-6)), at: when - timeOf(song, i), when };
@@ -109,7 +152,7 @@ export async function start() {
     await load(SONGS[0]);
     begin();
     const now = free(), beat = Math.ceil(now + 0.5);
-    join = { ...setOff(SONGS[0], beat, 0, { ...IDLE, walked: beat * IDLE.size }), at: ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) + (beat - now) * SPB };
+    join = { ...setOff(SONGS[0], beat, 0, stroll(beat)), at: ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) + (beat - now) * SPB };
     play(join, 0); load(SONGS[1]).catch(e => console.warn('no next song', e));
   } catch (e) { console.warn('no music', e); }
 }
@@ -129,6 +172,7 @@ const ready = () => join && !next && ctx.state === 'running';
 export function seek(seconds) {                   // another moment in this song
   if (!ready()) return;
   const { beats: B, final } = join.song; let i = 0; while (i < final - 2 && (B[i] + B[i + 1]) / 2 < seconds) i++;
+  while (!join.song.steps.some(q => q[0] === i)) i++;
   go(join.song, i, Math.ceil(beats() + 0.25));
 }
 export async function skip() {                    // the next song

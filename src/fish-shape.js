@@ -29,7 +29,8 @@ export const NS = 160, NR = 64;
 const ARC = 256;
 export const RING = [];
 for (let i = 0; i <= NS; i++) {
-  const s = -0.04 + 1.04 * i / NS, t = topAt(s), b = botAt(s), ry = (t + b) / 2, yc = (t - b) / 2, rz = halfWidth(s);
+  const s = -0.04 + 1.04 * i / NS, t = topAt(s), b = botAt(s), ry = (t + b) / 2, yc = (t - b) / 2;
+  const q = Math.max(0, Math.min(1, (s - 0.004) / 0.03)), rz = halfWidth(s) * q * q * (3 - 2 * q);     // the very end is tucked inside the tail fin
   const c = new Float32Array(ARC + 1);
   for (let m = 1; m <= ARC; m++) {
     const a0 = Math.PI * (m - 1) / ARC, a1 = Math.PI * m / ARC;

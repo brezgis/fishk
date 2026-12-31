@@ -194,7 +194,7 @@ window.FISHK = {
   W, H, canvas, fish: parade.fish, trailAt: parade.trailAt, lift: parade.lift, drop: parade.drop, frozen: frozen !== null,
   beats: () => window.FISHK_BEAT ?? frozen ?? music.beats(),
   open() { if (frozen === null) music.begin(); },
-  step(t) { const b = this.beats(); this.score = window.FISHK_SCORE ?? (frozen !== null ? { size: 1, knees: 0.5, wave: 0, crest: 0, bow: -9, hush: 0, rest: 0, walked: b } : music.score(b)); parade.update(b, Math.min(0.05, Math.max(0, t - was)), this.score); was = t; },
+  step(t) { const b = this.beats(); this.score = window.FISHK_SCORE ?? (frozen !== null ? { ...music.stroll(b, 1), knees: 0.5 } : music.score(b)); parade.update(b, Math.min(0.05, Math.max(0, t - was)), this.score); was = t; },
 };
 const S = window.FISHK; S.flowers = plantFlowers(S);
 let last = -1;
