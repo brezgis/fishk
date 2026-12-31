@@ -224,13 +224,14 @@ function putOn(f, shoeNo) {
 // spot on the grass while the body passes over it, rolls up onto its toes, and
 // swings through to the next spot. The knees are then solved to reach the feet.
 // Everything here is in body lengths, with y up.
+const EARLY = 0.12;                              // feet land a little nearer the body than they leave it, in steps
 const DUTY = 0.62;                               // share of the cycle each foot spends on the ground
 const LEAN = 0.2, FACING = 0.38, TOES = 0.22;    // seen a little from above, turned a little to the viewer
 const smooth = (a, b, v) => { v = Math.max(0, Math.min(1, (v - a) / (b - a))); return v * v * (3 - 2 * v); };
 // the feet's own axes, tipped toward the viewer just like the body
 const tip = new THREE.Euler(LEAN, 0, 0), UPV = new THREE.Vector3(0, 1, 0).applyEuler(tip), AHEAD = new THREE.Vector3(Math.cos(TOES), 0, Math.sin(TOES)).applyEuler(tip), SIDE = new THREE.Vector3().crossVectors(AHEAD, UPV);
 const vX = new THREE.Vector3(), vY = new THREE.Vector3(), vZ = new THREE.Vector3(), basis = new THREE.Matrix4();
-const hipAt = [new THREE.Vector3(), new THREE.Vector3()], ankle = new THREE.Vector3(), kneeAt = new THREE.Vector3(), mid = new THREE.Vector3();
+const hipAt = [new THREE.Vector3(), new THREE.Vector3()], ankles = [new THREE.Vector3(), new THREE.Vector3()], kneeAt = new THREE.Vector3(), mid = new THREE.Vector3();
 
 // where a foot is at point p of its cycle: ahead of the hips, off the ground, and its pitch
 function footAt(p, reach, { strike, push, lift }) {
@@ -241,7 +242,7 @@ function footAt(p, reach, { strike, push, lift }) {
   const u = (p - DUTY) / (1 - DUTY), u2 = u * u, u3 = u2 * u, m = -2 * reach * (1 - DUTY) / DUTY;
   const x = -reach * (2 * u3 - 3 * u2 + 1) + m * (u3 - 2 * u2 + u) + reach * (-2 * u3 + 3 * u2) + m * (u3 - u2);
   const toe = push * smooth(0.36, DUTY + 0.04, p) * (1 - smooth(0.08, 0.72, u));
-  return [x, lift * Math.sin(Math.PI * u) ** 2, toe + strike * smooth(0.5, 1, u)];
+  return [x, lift * Math.sin(Math.PI * u ** 0.88) ** 2, toe + strike * smooth(0.5, 1, u)];
 }
 // lay a limb along from -> to, with its front facing the way the fish is going
 function aim(o, from, to) {
@@ -251,6 +252,8 @@ function aim(o, from, to) {
   o.position.copy(from); o.quaternion.setFromRotationMatrix(basis.makeBasis(vX, vY, vZ));
 }
 const STRIDE = 2 * STEP / LEN;                     // two steps, one to a beat
+const NEAR = 0.185, REACH = (THIGH + SHIN) * 0.985;      // the shortest and the longest a leg gets
+const soft = (a, b, k) => b + k * Math.log1p(Math.exp((a - b) / k));      // the larger of the two, without a corner
 const L0 = THIGH + SHIN, turnZ = new THREE.Vector3(0, 0, 1), kick = new THREE.Vector3();
 function poseFish(f, st, t) {
   const { body3, pose, shoe } = f, X = st.x / LEN, w = st.wild, aloft = st.mode !== 'walk';
@@ -273,9 +276,9 @@ function poseFish(f, st, t) {
   f.legs.forEach((leg, i) => { hipAt[i].set(HIP_X, -botAt(0.5 + HIP_X) + HIP_UP, leg.side * HIP_Z).applyEuler(pose.rotation).applyEuler(body3.rotation); mid.addScaledVector(hipAt[i], 0.5); });
   const hipX = X + HIP_X * Math.cos(FACING);
   // the weight comes down with the note, and lifts off it again
-  const n = Math.floor(S.score.steps), u = S.score.steps - n, stomp = 9.5 * u * (1 - u) ** 3 * S.score.weight(n) * 0.026 * st.sync * (1 - w) * (1 - still);
+  const n = Math.floor(S.score.steps), u = S.score.steps - n, stomp = 29 * u * u * (1 - u) ** 3 * S.score.weight(n) * 0.026 * st.sync * (1 - w) * (1 - still);
   // highest when a foot is right underneath, lowest with both feet spread
-  const high = L0 * 0.957, low = Math.min(high - 2 * f.bounce, Math.sqrt(Math.max(0.01, L0 * L0 - reach * reach)) + 0.008);
+  const high = L0 * 0.98, low = Math.min(high - 2 * f.bounce, Math.sqrt(Math.max(0.01, L0 * L0 - reach * reach)) + 0.008);
   const hipY = ground(hipX) + shoe.h - (shoe.spring || 0) * 0.12 - L0 * st.squash * 0.3 - bow * 0.02 - sneak * 0.03 - stomp
     + high - (high - low) * (0.5 - 0.5 * Math.cos(2 * (phi - Math.PI * DUTY))) * (1 - w) * (1 - still);
   const by = aloft ? hipY + 0.139 : hipY - mid.y, sway = Math.sin(st.angle) * 0.12;      // a held fish hangs from its back
@@ -283,19 +286,17 @@ function poseFish(f, st, t) {
   f.fish.scale.set(LEN * (1 + st.squash * 0.1), LEN * (1 - st.squash * 0.2), LEN * (1 + st.squash * 0.1));
   f.root.position.z = st.lane * 1.2 + (aloft ? 150 : Math.min(1, Math.abs(st.pace - 1)) * 14);      // whoever is held or overtaking goes in front
   f.legs.forEach((leg, i) => {
-    const hip = hipAt[i]; hip.x += X + sway; hip.y += by;
+    const hip = hipAt[i], ankle = ankles[i]; hip.x += X + sway; hip.y += by;
     let p = cycle + 0.015 + (leg.side > 0 ? 0 : 0.5); p -= Math.floor(p);         // a hair early, so the sole is down on the beat
     // in line, each footstep has its own place on the grass and its own note. The place is
     // where the body will be halfway through standing on it, and a heavy note is a high knee.
     const mine = S.score.steps - 2 * p, heavy = shoe.roll ? 0.5 : S.score.weight(Math.round(mine + 0.03) + 2), foot = footAt(p, reach, { ...shoe, lift: lift * (1 + st.sync * (0.95 * heavy - 0.4)) * (shoe.roll ? 1 - still : 1) });
     if (st.sync > 0 && !shoe.roll && !aloft) {
-      const here = S.score.ground(mine + DUTY), u = Math.max(0, (p - DUTY) / (1 - DUTY)), there = u > 0 ? S.score.ground(mine + DUTY + 2) : here;
-      // a grand step: the knee comes right up, the foot goes out in front, and it waits
-      // there, over the place where it will land, until the note
-      const grand = smooth(0.5, 1, heavy), v = Math.min(1, u / (1 - 0.3 * grand)), hang = smooth(0, 0.42, u) * (1 - smooth(0.66, 1, u));
-      foot[1] += grand * (hang * (0.045 + 0.075 * Math.max(loud, 0.35)) - foot[1] * 0.35);
-      foot[2] += (0.12 * hang - foot[2]) * grand * smooth(0.25, 0.5, u) * (1 - smooth(0.75, 1, u));      // toes up a little
-      foot[0] += ((here + (there - here) * v * v * (3 - 2 * v) - S.score.walked) * STEP / LEN - foot[0]) * st.sync;
+      const here = S.score.ground(mine + DUTY - EARLY), u = Math.max(0, (p - DUTY) / (1 - DUTY)), there = u > 0 ? S.score.ground(mine + DUTY - EARLY + 2) : here;
+      // It leaves and arrives at rest, in one unbroken swing. A grand step is the same
+      // swing drawn larger, never a different one.
+      foot[1] += smooth(0.4, 1, heavy) * (0.014 + 0.03 * loud) * Math.sin(Math.PI * u ** 0.94) ** 2 * st.sync;
+      foot[0] += ((here + (there - here) * u * u * (3 - 2 * u) - S.score.walked) * STEP / LEN - foot[0]) * st.sync;
       foot[1] *= 1 - still * (1 - Math.min(1, (there - here) / 0.5));      // a foot with nowhere to go stays down
     }
     const [fx, up, roll0] = foot, gx = hipX + fx, roll = roll0 * (0.35 + 0.65 * Math.min(1.15, st.stretch)) * (1 - still);
@@ -308,7 +309,15 @@ function poseFish(f, st, t) {
     const c = Math.cos(roll), s = Math.sin(roll), dx = pivot - pivot * c - h * s, dy = -pivot * s + h * c;
     ankle.set(gx, ground(gx) + up + dy * 0.98, -L0 * Math.tan(LEAN)).addScaledVector(AHEAD, dx).addScaledVector(SIDE, leg.side * 0.043);
     for (const wheel of leg.wheels) wheel.rotation.z = -(X + fx) / 0.019 - w * t * 9;
-    let pitch = roll - Math.atan(slope);
+    leg.pitch = roll - Math.atan(slope); leg.at = p;
+    (st.feet ??= [{}, {}])[i] = { x: ankle.x * LEN, on: gx * LEN, rolls: !!shoe.roll, up: aloft ? 99 : up * LEN };
+  });
+  // The hips sink just enough for both feet to reach their places, so a knee never snaps straight.
+  let room = 0;
+  f.legs.forEach((leg, i) => { const a = ankles[i], h = hipAt[i], flat = (a.x - h.x) ** 2 + (a.z - h.z) ** 2; room = -soft(-room, h.y - a.y - Math.sqrt(Math.max(0.0004, REACH * REACH - flat)), 0.006); });
+  room *= 1 - w; body3.position.y += room * LEN;
+  f.legs.forEach((leg, i) => {
+    const hip = hipAt[i], ankle = ankles[i]; hip.y += room; let pitch = leg.pitch; const p = leg.at;
     if (w > 0.002) {                                // picked up: pedalling at the air
       const a = t * 6.4 + f.wobble + (leg.side > 0 ? 0 : Math.PI), tired = 0.72 + 0.28 * Math.sin(t * 2.1 + f.wobble);
       kick.set(0, -L0 * (0.84 + 0.1 * Math.cos(a) * tired), -L0 * 0.2).addScaledVector(AHEAD, Math.sin(a) * 0.105 * tired + 0.01).addScaledVector(SIDE, leg.side * 0.012).applyAxisAngle(turnZ, st.angle).add(hip);
@@ -316,13 +325,13 @@ function poseFish(f, st, t) {
     }
     // two-bone reach: the knee always bends forward
     vY.subVectors(ankle, hip);
-    const far = L0 * 0.998, d = Math.max(0.05, Math.min(vY.length(), far)); vY.normalize();
+    const far = L0 * 0.998, long = vY.length(), d = Math.min(far, soft(long, NEAR, 0.008)); vY.normalize();      // it folds only so far, so the knee stays clear of the belly
     const a = (THIGH * THIGH - SHIN * SHIN + d * d) / (2 * d), b = Math.sqrt(Math.max(0, THIGH * THIGH - a * a));
     vX.copy(AHEAD).addScaledVector(vY, -AHEAD.dot(vY)).normalize();
     kneeAt.copy(hip).addScaledVector(vY, a).addScaledVector(vX, b); ankle.copy(hip).addScaledVector(vY, d);
     aim(leg.hip, hip, kneeAt); aim(leg.knee, kneeAt, ankle);
     leg.foot.position.copy(ankle);
-    (st.feet ??= [{}, {}])[i] = { x: ankle.x * LEN, on: gx * LEN, rolls: !!shoe.roll, up: aloft ? 99 : up * LEN };
+    st.feet[i].x = ankle.x * LEN;
     vX.copy(AHEAD).multiplyScalar(Math.cos(pitch)).addScaledVector(UPV, Math.sin(pitch));
     vY.copy(UPV).multiplyScalar(Math.cos(pitch)).addScaledVector(AHEAD, -Math.sin(pitch));
     leg.foot.quaternion.setFromRotationMatrix(basis.makeBasis(vX, vY, SIDE));
