@@ -84,3 +84,7 @@ The Brahms and the Tchaikovsky are excerpts, and the three Musopen recordings ha
 ## Credits
 
 The page uses [three.js](https://threejs.org) (MIT) and the font [VT323](https://fonts.google.com/specimen/VT323) (SIL Open Font License), and their licenses are in `licenses/`. The light on the hill comes from the Windows XP wallpaper *Bliss*, a photograph by Charles O'Rear that belongs to Microsoft. The photograph itself is not in this repository.
+
+## License
+
+The code is [MIT licensed](LICENSE). The recordings, the paintings, three.js and the font keep their own terms, as described above.
